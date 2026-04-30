@@ -10,11 +10,18 @@ Arsitektur enterprise:
 
 from __future__ import annotations
 
+import sys
 import warnings
+from pathlib import Path
 
 warnings.filterwarnings("ignore")
 
 import streamlit as st
+
+# Ensure repo root is importable in cloud/local execution contexts.
+ROOT_DIR = Path(__file__).resolve().parents[1]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 from dashboard_ui.components import (
     render_dataset_overview,
@@ -149,3 +156,7 @@ def main() -> None:
                 st.stop()
 
         render_numerical_analysis(results, summary, selected_game, poly_degree)
+
+
+if __name__ == "__main__":
+    main()
