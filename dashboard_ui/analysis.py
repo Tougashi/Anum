@@ -212,10 +212,19 @@ def plot_missing_heatmap(df: pd.DataFrame, numeric_cols: list[str]) -> plt.Figur
         mpatches.Patch(color="#ffa657", label="Sedang (5-10%)"),
         mpatches.Patch(color="#f85149", label="Tinggi (> 10%)"),
     ]
-    ax.legend(handles=legend_patches, fontsize=7, facecolor=DARK_PANEL,
-              labelcolor=TEXT, framealpha=0.7, loc="lower right")
+    ax.legend(
+        handles=legend_patches,
+        fontsize=7,
+        facecolor=DARK_PANEL,
+        labelcolor=TEXT,
+        framealpha=0.7,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.28),
+        ncol=3,
+        borderaxespad=0.0,
+    )
     _apply_dark_theme(ax)
-    fig.tight_layout()
+    fig.tight_layout(rect=[0, 0.12, 1, 1])
     return fig
 
 

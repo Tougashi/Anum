@@ -12,6 +12,7 @@ Tanggung jawab:
 
 from __future__ import annotations
 
+import math
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
@@ -44,6 +45,38 @@ from dashboard_ui.data import (
 
 def _close(fig: plt.Figure) -> None:
     plt.close(fig)
+
+
+def _render_paginated_table(df: pd.DataFrame, key: str, page_size: int = 10) -> None:
+    """Render tabel dengan pagination 10 baris tanpa scroll vertikal."""
+    total_rows = len(df)
+    total_pages = max(1, math.ceil(total_rows / page_size))
+    page_key = f"{key}_page"
+
+    if page_key not in st.session_state:
+        st.session_state[page_key] = 1
+
+    current_page = int(st.session_state[page_key])
+    current_page = max(1, min(current_page, total_pages))
+    st.session_state[page_key] = current_page
+
+    nav1, nav2, nav3 = st.columns([1, 1, 4])
+    with nav1:
+        if st.button("◀ Prev", key=f"{key}_prev", disabled=(current_page <= 1)):
+            st.session_state[page_key] = current_page - 1
+            st.rerun()
+    with nav2:
+        if st.button("Next ▶", key=f"{key}_next", disabled=(current_page >= total_pages)):
+            st.session_state[page_key] = current_page + 1
+            st.rerun()
+    with nav3:
+        start = (current_page - 1) * page_size + 1 if total_rows else 0
+        end = min(current_page * page_size, total_rows)
+        st.caption(f"Halaman {current_page}/{total_pages} · Menampilkan {start}-{end} dari {total_rows} baris")
+
+    start_idx = (current_page - 1) * page_size
+    page_df = df.iloc[start_idx:start_idx + page_size].reset_index(drop=True)
+    st.table(page_df)
 
 
 # ---------------------------------------------------------------------------
@@ -124,20 +157,13 @@ def render_dataset_overview(
     c3.metric("Kategori Game",       str(market_games))
     c4.metric("Missing Market Price", f"{market_missing:.1f}%")
 
-    with st.expander("Lihat Preview Data", expanded=False):
-        t1, t2 = st.columns(2)
+    safe_market_cols = [c for c in MARKET_DISPLAY_COLS if c in df_market.columns]
+    st.markdown("**Market Data**")
+    _render_paginated_table(df_market[safe_market_cols], key="overview_market", page_size=10)
 
-        safe_market_cols = [c for c in MARKET_DISPLAY_COLS if c in df_market.columns]
-        with t1:
-            st.markdown("**Market Data** (8 baris pertama)")
-            st.dataframe(df_market[safe_market_cols].head(8),
-                         use_container_width=True, hide_index=True)
-
-        safe_vol_cols = [c for c in VOLATILITY_DISPLAY_COLS if c in df_volatility.columns]
-        with t2:
-            st.markdown("**Volatility Data** (8 baris pertama)")
-            st.dataframe(df_volatility[safe_vol_cols].head(8),
-                         use_container_width=True, hide_index=True)
+    safe_vol_cols = [c for c in VOLATILITY_DISPLAY_COLS if c in df_volatility.columns]
+    st.markdown("**Volatility Data**")
+    _render_paginated_table(df_volatility[safe_vol_cols], key="overview_volatility", page_size=10)
 
 
 # ---------------------------------------------------------------------------
@@ -159,19 +185,10 @@ def render_game_comparison(df_volatility: pd.DataFrame) -> None:
         "Game", "Median Drift", "Median Volatility", "Median Sharpe",
         "Mean Drift", "Mean Volatility", "Mean Sharpe", "Jumlah Produk",
     ]
-    st.dataframe(
-        display_stats.style.format({
-            "Median Drift":       "{:.4f}",
-            "Median Volatility":  "{:.4f}",
-            "Median Sharpe":      "{:.4f}",
-            "Mean Drift":         "{:.4f}",
-            "Mean Volatility":    "{:.4f}",
-            "Mean Sharpe":        "{:.4f}",
-        }),
-        use_container_width=True,
-        hide_index=True,
-        height=250,
-    )
+    for col in ["Median Drift", "Median Volatility", "Median Sharpe", "Mean Drift", "Mean Volatility", "Mean Sharpe"]:
+        if col in display_stats.columns:
+            display_stats[col] = display_stats[col].map(lambda x: f"{x:.4f}" if pd.notna(x) else "")
+    _render_paginated_table(display_stats, key="comparison_stats", page_size=10)
 
     # Bar chart perbandingan
     st.markdown("#### Visualisasi Perbandingan")
@@ -247,9 +264,8 @@ def render_data_quality(
         st.pyplot(fig_out, use_container_width=True)
         _close(fig_out)
 
-    with st.expander("Tabel Kualitas Data per Game"):
-        quality_df = per_game_quality_summary(df_market, "market_price")
-        st.dataframe(quality_df, use_container_width=True, hide_index=True)
+    quality_df = per_game_quality_summary(df_market, "market_price")
+    _render_paginated_table(quality_df, key="quality_per_game", page_size=10)
 
 
 # ---------------------------------------------------------------------------
@@ -281,11 +297,10 @@ def render_product_explorer(
         return
 
     safe_cols = [c for c in MARKET_DISPLAY_COLS if c in df_filtered.columns]
-    st.dataframe(
+    _render_paginated_table(
         df_filtered[safe_cols].sort_values("market_price", ascending=False, na_position="last"),
-        use_container_width=True,
-        hide_index=True,
-        height=400,
+        key="explorer_filtered",
+        page_size=10,
     )
 
     # Merge dengan volatility bila ada
@@ -297,14 +312,15 @@ def render_product_explorer(
         )
         if not merged.empty:
             st.markdown("**Produk dengan data volatilitas tersedia**")
-            st.dataframe(
+            _render_paginated_table(
                 merged.sort_values("sharpe_ratio", ascending=False, na_position="last"),
-                use_container_width=True,
-                hide_index=True,
-                height=300,
+                key="explorer_merged",
+                page_size=10,
             )
 
-    csv = df_filtered.to_csv(index=False).encode("utf-8")
+    export_filtered = df_filtered[safe_cols].copy()
+    csv = export_filtered.to_csv(index=False).encode("utf-8")
+    st.caption(f"Export ini berisi semua baris hasil filter: **{len(export_filtered)}** baris (tidak mengikuti pagination).")
     st.download_button(
         ":material/download: Unduh Hasil Filter (CSV)",
         data=csv,
@@ -342,40 +358,52 @@ def render_numerical_analysis(
         st.pyplot(results["fig_regression"], use_container_width=True)
         _close(results["fig_regression"])
 
-    with st.expander("Lihat Log Data Numerik"):
-        raw_cols = [
-            c for c in [
-                "product_id", "name", "game", "rarity",
-                "market_price", "low_price", "mid_price", "high_price", "price_date",
-            ]
-            if c in results["source_df"].columns
+    raw_cols = [
+        c for c in [
+            "product_id", "name", "game", "rarity",
+            "market_price", "low_price", "mid_price", "high_price", "price_date",
         ]
-        st.markdown("**Data mentah terfilter**")
-        st.dataframe(results["source_df"][raw_cols].head(20),
-                     use_container_width=True, hide_index=True)
+        if c in results["source_df"].columns
+    ]
+    st.markdown("**Data mentah terfilter**")
+    _render_paginated_table(results["source_df"][raw_cols], key="numeric_raw", page_size=10)
 
-        st.markdown("**Data terkomputasi**")
-        out = results["output_df"].copy()
-        out["Titik Interpolasi"] = out["Titik Interpolasi"].map({True: "Ya", False: "Tidak"})
-        st.dataframe(
-            out.style.format({
-                "Harga Asli":             "{:.4f}",
-                "Harga + Missing Sim.":   "{:.4f}",
-                "Harga Terinterpolasi":   "{:.4f}",
-                "Harga Regresi (Fit)":    "{:.4f}",
-                "Residual":               "{:.4f}",
-            }),
-            use_container_width=True,
-            height=360,
-        )
+    st.markdown("---")
 
-        csv = results["output_df"].to_csv(index=False).encode("utf-8")
-        st.download_button(
-            "Unduh Hasil CSV",
-            data=csv,
-            file_name=f"tcg_analysis_{selected_game.replace(' ', '_').lower()}_deg{poly_degree}.csv",
-            mime="text/csv",
-        )
+    st.markdown("**Data terkomputasi**")
+    out = results["output_df"].copy()
+    # Biar sesuai format laporan: Hari ke-n dimulai dari 1
+    if "Index" in out.columns:
+        out["Hari ke-n"] = out["Index"] + 1
+        preferred_cols = [
+            "Hari ke-n",
+            "Harga Asli",
+            "Harga Terinterpolasi",
+            "Harga + Missing Sim.",
+            "Harga Regresi (Fit)",
+            "Residual",
+            "Titik Interpolasi",
+            "Index",
+        ]
+        out = out[[c for c in preferred_cols if c in out.columns]]
+    out["Titik Interpolasi"] = out["Titik Interpolasi"].map({True: "Ya", False: "Tidak"})
+    for col in ["Hari ke-n", "Harga Asli", "Harga + Missing Sim.", "Harga Terinterpolasi", "Harga Regresi (Fit)", "Residual"]:
+        if col in out.columns:
+            if col == "Hari ke-n":
+                out[col] = out[col].map(lambda x: f"{x:.0f}" if pd.notna(x) else "")
+            else:
+                out[col] = out[col].map(lambda x: f"{x:.4f}" if pd.notna(x) else "")
+    _render_paginated_table(out, key="numeric_computed", page_size=10)
+
+    export_full = results["output_df"].copy()
+    csv = export_full.to_csv(index=False).encode("utf-8")
+    st.caption(f"Export ini berisi semua baris komputasi: **{len(export_full)}** baris (tidak mengikuti pagination).")
+    st.download_button(
+        "Unduh Hasil CSV",
+        data=csv,
+        file_name=f"tcg_analysis_{selected_game.replace(' ', '_').lower()}_deg{poly_degree}.csv",
+        mime="text/csv",
+    )
 
     # Kesimpulan otomatis
     r2, rmse_val = summary["r_squared"], summary["rmse"]
@@ -385,10 +413,18 @@ def render_numerical_analysis(
     r2_label   = "sangat tinggi" if r2 >= 0.90 else "tinggi" if r2 >= 0.75 else "cukup" if r2 >= 0.50 else "rendah"
     rmse_label = "rendah" if rmse_rel < 5.0 else "moderat" if rmse_rel < 15.0 else "tinggi"
 
-    st.info(
-        f"Model regresi polinomial derajat {poly_degree} pada data {selected_game} menghasilkan "
-        f"R² sebesar {r2:.4f} (kecocokan {r2_label}) dan RMSE {rmse_val:.4f} USD ({rmse_label}). "
-        f"Interpolasi Newton mengisi {summary['n_missing']} titik "
-        f"({summary['filled_pct']:.1f}% dari total observasi).",
-        icon=":material/insights:",
+    st.markdown(
+        f"""
+<div class="report-highlight-box">
+  <div class="report-highlight-title">Indikator Keberhasilan Proses</div>
+  <ul>
+    <li><b>Game</b>: {selected_game}</li>
+    <li><b>Derajat Polinomial</b>: {poly_degree}</li>
+    <li><b>R²</b>: {r2:.4f} (kecocokan {r2_label})</li>
+    <li><b>RMSE</b>: {rmse_val:.4f} USD ({rmse_label})</li>
+    <li><b>Titik Interpolasi</b>: {summary['n_missing']} ({summary['filled_pct']:.1f}% dari total observasi)</li>
+  </ul>
+</div>
+""",
+        unsafe_allow_html=True,
     )

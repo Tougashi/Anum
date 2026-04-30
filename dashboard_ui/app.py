@@ -53,6 +53,18 @@ def main() -> None:
     )
     inject_styles()
 
+    # Persist hasil komputasi agar tidak hilang saat rerun (mis. pagination Prev/Next)
+    if "analysis_ready" not in st.session_state:
+        st.session_state["analysis_ready"] = False
+    if "analysis_results" not in st.session_state:
+        st.session_state["analysis_results"] = None
+    if "analysis_summary" not in st.session_state:
+        st.session_state["analysis_summary"] = None
+    if "analysis_selected_game" not in st.session_state:
+        st.session_state["analysis_selected_game"] = None
+    if "analysis_poly_degree" not in st.session_state:
+        st.session_state["analysis_poly_degree"] = None
+
     # ── Muat data ──────────────────────────────────────────────────────────
     try:
         df_market     = load_market()
@@ -118,7 +130,43 @@ def main() -> None:
             f"Simulasi missing: **{missing_pct}%**"
         )
 
-        if not run_analysis:
+        if run_analysis:
+            df_game = filter_market(df_market, selected_game)
+
+            if df_game.empty:
+                st.error(f"Data untuk game **{selected_game}** tidak tersedia.")
+                st.stop()
+
+            if len(df_game) < 3:
+                st.warning(
+                    f"Jumlah baris data untuk **{selected_game}** terlalu sedikit "
+                    "untuk analisis numerik (minimum 3)."
+                )
+                st.stop()
+
+            with st.spinner("Menjalankan komputasi numerik …"):
+                try:
+                    results = analyze_tcg_prices(
+                        df=df_game,
+                        product_column="game",
+                        price_column="market_price",
+                        date_column="price_date",
+                        degree=poly_degree,
+                        missing_pct=missing_pct,
+                    )
+                    summary = get_summary_stats(results)
+                    results["source_df"] = df_game
+
+                    st.session_state["analysis_results"] = results
+                    st.session_state["analysis_summary"] = summary
+                    st.session_state["analysis_selected_game"] = selected_game
+                    st.session_state["analysis_poly_degree"] = poly_degree
+                    st.session_state["analysis_ready"] = True
+                except Exception as exc:
+                    st.error(f"Komputasi tidak dapat diselesaikan: {exc}")
+                    st.stop()
+
+        if not st.session_state["analysis_ready"]:
             st.info(
                 "Pilih parameter di panel samping, lalu tekan **Jalankan Komputasi** "
                 "untuk menampilkan interpolasi Newton dan regresi polinomial.",
@@ -126,36 +174,21 @@ def main() -> None:
             )
             return
 
-        df_game = filter_market(df_market, selected_game)
-
-        if df_game.empty:
-            st.error(f"Data untuk game **{selected_game}** tidak tersedia.")
-            st.stop()
-
-        if len(df_game) < 3:
+        if (
+            st.session_state["analysis_selected_game"] != selected_game
+            or st.session_state["analysis_poly_degree"] != poly_degree
+        ):
             st.warning(
-                f"Jumlah baris data untuk **{selected_game}** terlalu sedikit "
-                "untuk analisis numerik (minimum 3)."
+                "Parameter saat ini berbeda dengan hasil yang ditampilkan. "
+                "Tekan **Jalankan Komputasi** untuk memperbarui hasil."
             )
-            st.stop()
 
-        with st.spinner("Menjalankan komputasi numerik …"):
-            try:
-                results = analyze_tcg_prices(
-                    df=df_game,
-                    product_column="game",
-                    price_column="market_price",
-                    date_column="price_date",
-                    degree=poly_degree,
-                    missing_pct=missing_pct,
-                )
-                summary = get_summary_stats(results)
-                results["source_df"] = df_game
-            except Exception as exc:
-                st.error(f"Komputasi tidak dapat diselesaikan: {exc}")
-                st.stop()
-
-        render_numerical_analysis(results, summary, selected_game, poly_degree)
+        render_numerical_analysis(
+            st.session_state["analysis_results"],
+            st.session_state["analysis_summary"],
+            st.session_state["analysis_selected_game"] or selected_game,
+            st.session_state["analysis_poly_degree"] or poly_degree,
+        )
 
 
 if __name__ == "__main__":
