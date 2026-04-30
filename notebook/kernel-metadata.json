@@ -1,0 +1,15 @@
+{
+  "id": "sailorpepe/applying-wall-street-math-to-find-undervalued-trading-cards",
+  "title": "Applying Wall Street Math to Find Undervalued Trading Cards",
+  "code_file": "sharpe_ratio_notebook.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": ["sailorpepe/tcg-market-intelligence"],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
